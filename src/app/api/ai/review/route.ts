@@ -6,6 +6,9 @@ import { getWeeklyReview } from "@/lib/queries/reviews";
 import { isDateStr } from "@/lib/time";
 
 /** Streams the AI narrative for a weekly review. All numbers come from computed stats. */
+// CPU-only model servers can take a while to answer; allow up to 5 minutes.
+export const maxDuration = 300;
+
 export async function POST(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

@@ -8,6 +8,9 @@ import type { ChatMessage } from "@/lib/ai/provider";
 
 const body = z.object({ conversationId: z.string().max(40).nullable().optional(), message: z.string().trim().min(1).max(2000) });
 
+// CPU-only model servers can take a while to answer; allow up to 5 minutes.
+export const maxDuration = 300;
+
 export async function POST(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

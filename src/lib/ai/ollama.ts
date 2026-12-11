@@ -1,7 +1,12 @@
 import "server-only";
 import type { AIProvider, ChatMessage, ModelInfo, ProviderStatus } from "./provider";
 
-/** Only loopback / private endpoints are accepted so personal data never leaves the machine or LAN. */
+/**
+ * Where Ollama lives. Local/private addresses are always allowed. A remote server (e.g. your own
+ * Oracle Cloud VM) is allowed only over HTTPS *and* with OLLAMA_API_KEY set, which is sent as a
+ * bearer token that the server's reverse proxy checks. Plain-HTTP or unauthenticated public
+ * endpoints are refused so personal data never travels unencrypted or to an open server.
+ */
 export function ollamaEndpoint() {
   const raw = process.env.OLLAMA_BASE_URL || "http://127.0.0.1:11434";
   const url = new URL(raw);
@@ -16,8 +21,19 @@ export function ollamaEndpoint() {
     /^10\./.test(host) ||
     /^192\.168\./.test(host) ||
     /^172\.(1[6-9]|2\d|3[01])\./.test(host);
-  if (!local) throw new Error(`OLLAMA_BASE_URL must point to a local or private address (got ${host}).`);
+  if (!local) {
+    if (url.protocol !== "https:") throw new Error(`A remote OLLAMA_BASE_URL must use https:// (got ${url.protocol}//${host}).`);
+    if (!process.env.OLLAMA_API_KEY) throw new Error("A remote OLLAMA_BASE_URL needs OLLAMA_API_KEY (the bearer token your AI server checks).");
+  }
   return url.origin;
+}
+
+/** Remote servers are slower (CPU inference, network), so allow more time for status checks. */
+const isRemote = () => !!process.env.OLLAMA_API_KEY;
+
+function authHeaders(): Record<string, string> {
+  const key = process.env.OLLAMA_API_KEY;
+  return key ? { authorization: `Bearer ${key}` } : {};
 }
 
 type TagsResponse = {
@@ -81,10 +97,11 @@ export const ollamaProvider: AIProvider = {
     try {
       endpoint = ollamaEndpoint();
       const [tags, ps, ver] = await Promise.all([
-        fetch(`${endpoint}/api/tags`, { cache: "no-store", signal: AbortSignal.timeout(3000) }),
-        fetch(`${endpoint}/api/ps`, { cache: "no-store", signal: AbortSignal.timeout(3000) }).catch(() => null),
-        fetch(`${endpoint}/api/version`, { cache: "no-store", signal: AbortSignal.timeout(3000) }).catch(() => null),
+        fetch(`${endpoint}/api/tags`, { cache: "no-store", headers: authHeaders(), signal: AbortSignal.timeout(isRemote() ? 8000 : 3000) }),
+        fetch(`${endpoint}/api/ps`, { cache: "no-store", headers: authHeaders(), signal: AbortSignal.timeout(isRemote() ? 8000 : 3000) }).catch(() => null),
+        fetch(`${endpoint}/api/version`, { cache: "no-store", headers: authHeaders(), signal: AbortSignal.timeout(isRemote() ? 8000 : 3000) }).catch(() => null),
       ]);
+      if (tags.status === 401) throw new Error("The AI server rejected Daymark's token (check OLLAMA_API_KEY)");
       if (!tags.ok) throw new Error(`Ollama responded with ${tags.status}`);
       const models = ((await tags.json()) as TagsResponse).models.map(toModelInfo);
       const loaded = ps?.ok ? ((await ps.json()) as { models: { name: string }[] }).models.map((m) => m.name) : [];
@@ -110,8 +127,8 @@ export const ollamaProvider: AIProvider = {
   async *chatStream(model: string, messages: ChatMessage[], opts) {
     const res = await fetch(`${ollamaEndpoint()}/api/chat`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ model, messages, stream: true, keep_alive: "10m", options: { temperature: opts?.temperature ?? 0.3, num_ctx: 8192 } }),
+      headers: { "content-type": "application/json", ...authHeaders() },
+      body: JSON.stringify({ model, messages, stream: true, keep_alive: isRemote() ? "24h" : "10m", options: { temperature: opts?.temperature ?? 0.3, num_ctx: 8192 } }),
       signal: opts?.signal,
     });
     if (!res.ok || !res.body) throw new Error(`Ollama error ${res.status}: ${await res.text().catch(() => "")}`);

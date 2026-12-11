@@ -84,7 +84,7 @@ export function AiStatusDot() {
           ) : null}
         </dl>
         {!on && status?.error && <p className="mt-3 rounded-md bg-subtle p-2 text-[11.5px] text-muted">{status.error}</p>}
-        <p className="mt-3 text-[11px] text-faint">Inference runs on your machine. Your data never leaves it.</p>
+        <p className="mt-3 text-[11px] text-faint">Runs on Ollama you control (your Mac or your own server). No third-party AI services.</p>
         <Link href="/settings/ai" className="mt-2 inline-block text-[12px] text-accent hover:underline">
           AI configuration →
         </Link>

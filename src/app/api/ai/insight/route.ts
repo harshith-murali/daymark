@@ -7,6 +7,9 @@ import { scorecardFor } from "@/lib/queries/insights";
 import { addDays, isDateStr } from "@/lib/time";
 
 /** Daily observation for the dashboard. Cached per day; regenerated on request. */
+// CPU-only model servers can take a while to answer; allow up to 5 minutes.
+export const maxDuration = 300;
+
 export async function POST(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

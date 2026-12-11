@@ -21,9 +21,25 @@ npm run setup               # creates .env with a random AUTH_SECRET
 npm run dev                 # → http://localhost:3000 (same Supabase data as the hosted site)
 ```
 
-### Local AI (Ollama)
+### AI on the hosted site: your own Ollama server (Oracle Cloud Always Free)
 
-The hosted site has AI turned off: your Ollama runs on your Mac, and Daymark never sends your data to a cloud AI service. Run Daymark locally (above) to use the assistant, daily observations and review narratives — they read the same Supabase data. On this Mac Daymark found **Ollama 0.40.19** with `llama3.2:3b` (default) and `gemma3:4b` for chat; `bge-m3` and `nomic-embed-text` are embedding-only and are listed but not used for chat. No model was downloaded.
+The hosted site uses an Ollama server that **you** run — no third-party AI service ever sees your data. Daymark only accepts a remote model server over HTTPS with a secret token (`OLLAMA_API_KEY`); `scripts/oracle-ai-server.sh` sets one up on a free Oracle Cloud VM:
+
+1. Sign up at https://cloud.oracle.com (Always Free; a card is needed for verification).
+2. Create an instance: **Ubuntu 24.04**, shape **VM.Standard.A1.Flex (Ampere, ARM)** with the Always Free allowance (2 OCPUs / 12 GB on new free-tier accounts; 4 / 24 GB on pay-as-you-go accounts at no charge), assign a public IPv4, add your SSH key.
+3. In the instance's subnet → Security List, add ingress rules for **TCP 80** and **TCP 443** from `0.0.0.0/0`.
+4. From this folder on your Mac:
+   ```bash
+   ssh ubuntu@<VM_PUBLIC_IP> "DAYMARK_AI_TOKEN='$(cat .ai-server-token)' bash -s" < scripts/oracle-ai-server.sh
+   ```
+   It installs Ollama (loopback only), pulls `llama3.2:3b` and `llama3.2:1b`, and puts Caddy in front with automatic HTTPS at `https://<ip-with-dashes>.nip.io`. Requests without the token get 401, and only chat/model-listing endpoints are allowed.
+5. Set `OLLAMA_BASE_URL=https://<ip-with-dashes>.nip.io` in Vercel (the token is already there) and redeploy. `/api/health` then shows `"ai":"ok"`.
+
+It's CPU-only, so replies are slower than on your Mac (pick `llama3.2:1b` in Settings → AI for speed).
+
+### Local AI (Ollama on your Mac)
+
+When you run Daymark locally it uses the Ollama on your Mac and reads the same Supabase data. On this Mac Daymark found **Ollama 0.40.19** with `llama3.2:3b` (default) and `gemma3:4b` for chat; `bge-m3` and `nomic-embed-text` are embedding-only and are listed but not used for chat. No model was downloaded.
 
 ```bash
 ollama serve                # if it isn't already running (the menu-bar app does this)
@@ -104,7 +120,8 @@ The initial migration (`prisma/migrations/0001_init`) is already applied in Supa
 | `DATABASE_CA_CERT` | Optional Supabase CA certificate (PEM) to also verify the database's TLS certificate |
 | `SIGNUP_ALLOWED_EMAILS` | Optional. Comma-separated emails allowed to sign up, or `none` to close sign-ups. Unset = open |
 | `AUTH_SECRET` | Random string of at least 32 characters for signing session cookies (required; `npm run setup` generates one) |
-| `OLLAMA_BASE_URL` | Local Ollama endpoint, default `http://127.0.0.1:11434` |
+| `OLLAMA_BASE_URL` | Ollama endpoint, default `http://127.0.0.1:11434`. A remote server must be `https://` and needs `OLLAMA_API_KEY` |
+| `OLLAMA_API_KEY` | Bearer token for your remote AI server (checked by its Caddy proxy) |
 | `OLLAMA_DEFAULT_MODEL` | Model used when Settings is on "Automatic", default `llama3.2:3b` |
 
 Security notes: passwords are hashed with bcrypt (12 rounds); sessions are signed, http-only, SameSite=Lax cookies (Secure behind HTTPS) that are revoked on password change; login is rate-limited; every query is scoped to the signed-in user; exports exclude password hashes and user ids. The hosted site is served over HTTPS by Vercel; the database connection uses TLS.

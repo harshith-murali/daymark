@@ -256,7 +256,7 @@ export function AiSettings({ provider, model, includeJournal }: { provider: "oll
         </div>
         {status?.error && <p className="mt-3 rounded-md bg-subtle p-2.5 text-[12px] text-muted">{status.error}</p>}
         <p className="mt-3 text-[11.5px] leading-relaxed text-faint">
-          The endpoint comes from <code>OLLAMA_BASE_URL</code> in your <code>.env</code> and must be a loopback or private-network address — Daymark refuses public endpoints so your data stays on your machine. Daymark never downloads models; use <code>ollama pull &lt;model&gt;</code> yourself.
+          The endpoint comes from <code>OLLAMA_BASE_URL</code>. It must be on your machine or private network, or your own AI server over HTTPS with a secret token (<code>OLLAMA_API_KEY</code>) — Daymark refuses any other endpoint and never uses third-party AI services. Daymark never downloads models; use <code>ollama pull &lt;model&gt;</code> on the server yourself.
         </p>
       </Card>
 
