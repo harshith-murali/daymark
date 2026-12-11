@@ -7,7 +7,7 @@ Every number in the app is computed from records you logged. Nothing is estimate
 ## Where it runs
 
 - **Data:** Supabase Postgres (project `daymark`, Mumbai). Daymark's tables live in a private `daymark` schema that Supabase's public Data API can't see. The app connects as a dedicated `daymark_app` role that can only read and write those tables.
-- **Hosting:** Vercel (functions in Mumbai, `bom1`). Every push to the GitHub repo's main branch redeploys.
+- **Hosting:** Vercel project `daymark` → https://daymark-sand-sigma.vercel.app (functions in Mumbai, `bom1`). Every push to `main` on github.com/harshith-murali/daymark redeploys.
 - **Secrets:** `DATABASE_URL` and `AUTH_SECRET` are set as encrypted environment variables in the Vercel project. They are not in the repo.
 - **Sign-ups:** set `SIGNUP_ALLOWED_EMAILS` in Vercel to your email (or `none`) so nobody else can create an account on the public URL.
 
@@ -17,7 +17,7 @@ Every number in the app is computed from records you logged. Nothing is estimate
 cd ~/Desktop/daymark
 npm install                 # also generates the Prisma client
 npm run setup               # creates .env with a random AUTH_SECRET
-# paste DATABASE_URL from Vercel → Project → Settings → Environment Variables into .env
+# set DATABASE_URL in .env (the same value as in Vercel; it's stored there as a hidden "sensitive" variable)
 npm run dev                 # → http://localhost:3000 (same Supabase data as the hosted site)
 ```
 
