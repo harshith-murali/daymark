@@ -87,8 +87,9 @@ The seed **only** touches that separate demo account (flagged `isDemo`, every ac
 
 ### Platforms
 
-- **LeetCode:** manual entry only — there's no official public API, so Daymark doesn't scrape it. Enter pre-Daymark totals as baselines (Profile), which are added to totals but never create activity records.
-- **Codeforces:** manual entry, plus optional **Sync** using the official public API (`user.status`, `user.rating`) — only your handle is sent; imports are de-duplicated by problem/contest id. To avoid double counting, give manual Codeforces entries their problem id (e.g. `1927B`).
+- **LeetCode:** auto-tracked through your **LeetHub** repo. The LeetHub browser extension pushes every accepted submission to GitHub; Daymark clones that public repo over the plain git protocol (no LeetCode scraping, no GitHub API quota) and imports each problem with its first-accepted time (the commit that first added its folder), difficulty, topics and language. Set the repo under LeetCode → Profile. LeetHub only knows what it saw after you installed it, so add older solves as baselines (Profile); baselines are added to totals but never create activity records. LeetCode contests aren't in LeetHub — log them by hand.
+- **Codeforces:** auto-tracked with the official public API (`user.status`, `user.rating`) — only your handle is sent.
+- **When syncing happens:** quietly in the background when you open Daymark (at most every 30 minutes per platform), every night via Vercel Cron (`/api/cron/sync-platforms`, 23:15 IST, protected by `CRON_SECRET`), and whenever you press **Sync now**. Imports are idempotent: problems/contests are matched by platform id, and problems you logged by hand are matched by URL or name and linked instead of duplicated. A failed sync is shown on the page and retried automatically.
 
 ## Project layout
 
@@ -123,6 +124,8 @@ The initial migration (`prisma/migrations/0001_init`) is already applied in Supa
 | `OLLAMA_BASE_URL` | Ollama endpoint, default `http://127.0.0.1:11434`. A remote server must be `https://` and needs `OLLAMA_API_KEY` |
 | `OLLAMA_API_KEY` | Bearer token for your remote AI server (checked by its Caddy proxy) |
 | `OLLAMA_DEFAULT_MODEL` | Model used when Settings is on "Automatic", default `llama3.2:3b` |
+| `CRON_SECRET` | Authenticates the daily platform-sync cron (Vercel sends it automatically) |
+| `GITHUB_TOKEN` | Optional, only for a private LeetHub repo |
 
 Security notes: passwords are hashed with bcrypt (12 rounds); sessions are signed, http-only, SameSite=Lax cookies (Secure behind HTTPS) that are revoked on password change; login is rate-limited; every query is scoped to the signed-in user; exports exclude password hashes and user ids. The hosted site is served over HTTPS by Vercel; the database connection uses TLS.
 

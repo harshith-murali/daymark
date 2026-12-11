@@ -163,6 +163,7 @@ export const contestSchema = z.object({
 export const platformProfileSchema = z.object({
   platform: z.enum(PLATFORMS),
   handle: optStr(80),
+  sourceRepo: optStr(200),
   baselineEasy: int(0, 10000).default(0),
   baselineMedium: int(0, 10000).default(0),
   baselineHard: int(0, 10000).default(0),

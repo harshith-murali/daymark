@@ -280,10 +280,11 @@ export function ContestForm({ initial, platform, lastRating, onDone, onCancel }:
   );
 }
 
-export function PlatformProfileForm({ platform, initial, onDone, onCancel }: { platform: Platform; initial?: Partial<{ handle: string | null; baselineEasy: number; baselineMedium: number; baselineHard: number; baselineSolved: number; globalRanking: number | null }>; onDone?: () => void; onCancel?: () => void }) {
+export function PlatformProfileForm({ platform, initial, onDone, onCancel }: { platform: Platform; initial?: Partial<{ handle: string | null; sourceRepo: string | null; baselineEasy: number; baselineMedium: number; baselineHard: number; baselineSolved: number; globalRanking: number | null }>; onDone?: () => void; onCancel?: () => void }) {
   const form = useZodForm(platformProfileSchema, {
     platform,
     handle: initial?.handle ?? "",
+    sourceRepo: initial?.sourceRepo ?? "",
     baselineEasy: initial?.baselineEasy ?? 0,
     baselineMedium: initial?.baselineMedium ?? 0,
     baselineHard: initial?.baselineHard ?? 0,
@@ -304,6 +305,16 @@ export function PlatformProfileForm({ platform, initial, onDone, onCancel }: { p
           </Field>
         )}
       </div>
+      {platform === "LEETCODE" ? (
+        <Field label="LeetHub GitHub repo" error={form.formState.errors.sourceRepo?.message}>
+          <Input placeholder="owner/leetcode-submissions" {...form.register("sourceRepo")} />
+        </Field>
+      ) : null}
+      <p className="text-xs text-faint">
+        {platform === "LEETCODE"
+          ? "Daymark imports every accepted submission that LeetHub pushes to this repo (first-accepted time, difficulty, topics, language). Leave empty to track manually."
+          : "Daymark imports your accepted submissions and rated contests from the official Codeforces API."}
+      </p>
       <p className="text-xs text-faint">Baselines are problems you solved before using Daymark. They&apos;re added to totals and clearly labelled — they never create activity records.</p>
       {platform === "LEETCODE" ? (
         <div className={grid3}>

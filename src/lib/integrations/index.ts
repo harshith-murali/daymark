@@ -1,5 +1,6 @@
 // Integration layer for competitive-programming platforms.
-// Only official, documented APIs are used. Manual entry is always available.
+// Codeforces: official API. LeetCode: your own LeetHub GitHub repo (see leethub.ts).
+// Manual entry is always available.
 import "server-only";
 
 export type ImportedProblem = {
@@ -8,6 +9,9 @@ export type ImportedProblem = {
   url: string;
   problemIndex?: string;
   rating?: number;
+  difficulty?: "EASY" | "MEDIUM" | "HARD";
+  /** Solution language, when known (LeetHub). */
+  language?: string;
   topics: string[];
   solvedAt: Date;
 };
@@ -103,14 +107,11 @@ export const codeforces: PlatformIntegration = {
   },
 };
 
-/**
- * LeetCode does not publish an official public API for user data, and Daymark does not
- * rely on undocumented endpoints. Records are entered manually (or via Quick Add).
- */
+/** LeetCode is tracked through a LeetHub GitHub repo (official git protocol, no scraping of leetcode.com). */
 export const leetcode: PlatformIntegration = {
   platform: "LEETCODE",
-  supported: false,
-  description: "LeetCode has no official public API for profile data, so Daymark uses manual entry. This adapter is the place to plug in a supported integration later.",
+  supported: true,
+  description: "Imports every accepted submission LeetHub pushes to your GitHub repo — first-accepted time, difficulty, topics and language.",
 };
 
 export const integrations = { CODEFORCES: codeforces, LEETCODE: leetcode } as const;

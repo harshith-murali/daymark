@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, verifySession } from "@/lib/auth/session";
 
-const PUBLIC_PATHS = ["/login", "/signup", "/api/health"];
+// /api/cron/* authenticates itself with CRON_SECRET.
+const PUBLIC_PATHS = ["/login", "/signup", "/api/health", "/api/cron"];
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;

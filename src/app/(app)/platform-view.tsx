@@ -51,9 +51,17 @@ export async function PlatformView({ user, platform }: { user: CurrentUser; plat
     <div className="flex flex-col gap-4">
       <PageHeader
         title={label}
-        description={platform === "LEETCODE" ? "Manual tracking — LeetCode has no official public API, so Daymark doesn't scrape it." : "Manual tracking plus optional import from the official Codeforces API."}
+        description={
+          platform === "LEETCODE"
+            ? profile?.sourceRepo
+              ? `Auto-tracked from your LeetHub repo (github.com/${profile.sourceRepo}) plus anything you log by hand.`
+              : "Connect your LeetHub GitHub repo in Profile to auto-track every accepted submission, or log problems by hand."
+            : profile?.handle
+              ? `Auto-tracked from the official Codeforces API (@${profile.handle}) plus anything you log by hand.`
+              : "Add your handle in Profile to auto-import solved problems and rated contests from the official Codeforces API."
+        }
         icon={<ModuleIcon color={color} size="lg">{platform === "LEETCODE" ? <Code /> : <Trophy />}</ModuleIcon>}
-        actions={<PlatformActions platform={platform} profile={profile ? { handle: profile.handle, baselineEasy: profile.baselineEasy, baselineMedium: profile.baselineMedium, baselineHard: profile.baselineHard, baselineSolved: profile.baselineSolved, globalRanking: profile.globalRanking, lastSyncedAt: profile.lastSyncedAt?.toISOString() ?? null } : null} lastRating={current} />}
+        actions={<PlatformActions platform={platform} profile={profile ? { handle: profile.handle, baselineEasy: profile.baselineEasy, baselineMedium: profile.baselineMedium, baselineHard: profile.baselineHard, baselineSolved: profile.baselineSolved, globalRanking: profile.globalRanking, lastSyncedAt: profile.lastSyncedAt?.toISOString() ?? null, sourceRepo: profile.sourceRepo } : null} lastRating={current} />}
       />
       <Card className="grid grid-cols-2 gap-4 p-4 sm:grid-cols-3 lg:grid-cols-6">
         <Stat label={profile?.handle ? `@${profile.handle}` : "Profile"} value={fmtNum(solved.length + baselineTotal)} sub={baselineTotal ? `${solved.length} tracked + ${baselineTotal} baseline` : `${solved.length} tracked in Daymark`} color={color} />
@@ -67,6 +75,11 @@ export async function PlatformView({ user, platform }: { user: CurrentUser; plat
         <Stat label="This week" value={plural(week[key], "problem")} />
         <Stat label="Streak" value={plural(streak.current, "day")} sub={`Best ${streak.longest}`} />
       </Card>
+      {profile?.lastSyncError && (
+        <p className="-mt-2 flex items-center gap-1.5 text-[11.5px] text-amber-400">
+          <Info className="size-3" /> {profile.lastSyncError} Daymark will retry automatically.
+        </p>
+      )}
       {baselineTotal > 0 && (
         <p className="-mt-2 flex items-center gap-1.5 text-[11.5px] text-faint">
           <Info className="size-3" /> Baseline counts are numbers you entered for problems solved before using Daymark. They never appear on your timeline, heatmap or streaks.

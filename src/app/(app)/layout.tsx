@@ -2,6 +2,7 @@ import { requireUser } from "@/lib/auth";
 import { UserProvider } from "@/components/app/user-context";
 import { AppShell } from "@/components/app/shell";
 import { DemoBanner } from "@/components/app/demo-banner";
+import { AutoSync } from "@/components/app/auto-sync";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
@@ -19,7 +20,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       }}
     >
       <AppShell>
-        {user.isDemo && <DemoBanner />}
+        {user.isDemo ? <DemoBanner /> : <AutoSync />}
         {children}
       </AppShell>
     </UserProvider>

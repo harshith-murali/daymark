@@ -3,8 +3,9 @@ import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { contestSchema, platformProfileSchema, problemSchema, revisionSchema } from "@/lib/validation";
 import { PLATFORM_LABEL } from "@/lib/constants";
-import { addDays, toLocalDate, toLocalTime, todayIn } from "@/lib/time";
-import { codeforces } from "@/lib/integrations";
+import { addDays, todayIn } from "@/lib/time";
+import { describeOutcome, syncAllPlatforms, syncPlatform, type SyncOutcome } from "@/lib/sync/platforms";
+import { normalizeRepo } from "@/lib/integrations/leethub-parse";
 import { activityCreateData, activityUpdateData, fail, ok, parse, refresh, safe, type ActionResult } from "./utils";
 
 /** Spaced-repetition intervals (days) after each successive revision. */
@@ -157,70 +158,38 @@ export async function savePlatformProfile(input: unknown): Promise<ActionResult>
   if (!p.ok) return p.result;
   const { platform, ...rest } = p.data;
   return safe(async () => {
-    const data = { ...rest, handle: rest.handle ?? null, globalRanking: rest.globalRanking ?? null };
+    const sourceRepo = rest.sourceRepo ? normalizeRepo(rest.sourceRepo) : null;
+    if (rest.sourceRepo && !sourceRepo) return fail("Enter the repo as owner/name or its GitHub URL", { sourceRepo: "Use owner/name, e.g. harshith-murali/leetcode-submissions" });
+    const handle = rest.handle?.replace(/^https?:\/\/[^/]+\/(u\/|profile\/)?/i, "").replace(/\/+$/, "") || null;
+    const data = { ...rest, handle, sourceRepo, globalRanking: rest.globalRanking ?? null, lastSyncError: null, lastSyncAttemptAt: null };
     await db.platformProfile.upsert({ where: { userId_platform: { userId: user.id, platform } }, create: { userId: user.id, platform, ...data }, update: data });
     refresh();
     return ok(undefined, "Profile saved");
   });
 }
 
-/** Imports from the official Codeforces API. Existing records (matched by external id) are never duplicated. */
-export async function syncCodeforces(): Promise<ActionResult<{ problems: number; contests: number }>> {
+/** Manual "Sync now" for one platform (Codeforces official API / LeetCode via LeetHub repo). */
+export async function syncPlatformNow(platform: "LEETCODE" | "CODEFORCES"): Promise<ActionResult<SyncOutcome>> {
   const user = await requireUser();
-  const profile = await db.platformProfile.findUnique({ where: { userId_platform: { userId: user.id, platform: "CODEFORCES" } } });
-  if (!profile?.handle) return fail("Add your Codeforces handle first.");
-  const handle = profile.handle;
-  try {
-    const [contests, problems] = await Promise.all([codeforces.fetchContests!(handle), codeforces.fetchSolvedProblems!(handle)]);
-    const [existingC, existingP] = await Promise.all([
-      db.contest.findMany({ where: { userId: user.id, platform: "CODEFORCES", externalId: { not: null } }, select: { externalId: true } }),
-      db.problem.findMany({ where: { userId: user.id, platform: "CODEFORCES", externalId: { not: null } }, select: { externalId: true } }),
-    ]);
-    const haveC = new Set(existingC.map((c) => c.externalId));
-    const haveP = new Set(existingP.map((c) => c.externalId));
-    let nc = 0;
-    let np = 0;
-    for (const c of contests) {
-      if (haveC.has(c.externalId)) continue;
-      const date = toLocalDate(c.heldAt, user.timezone);
-      await db.$transaction(async (tx) => {
-        const act = await tx.activity.create({
-          data: activityCreateData(user, { type: "CONTEST", title: `Codeforces contest: ${c.name}`, date, time: toLocalTime(c.heldAt, user.timezone), durationMin: 120, source: "IMPORT" }),
-        });
-        await tx.contest.create({
-          data: { userId: user.id, activityId: act.id, platform: "CODEFORCES", name: c.name, externalId: c.externalId, rank: c.rank, oldRating: c.oldRating, newRating: c.newRating },
-        });
-      });
-      nc++;
-    }
-    for (const pr of problems) {
-      if (haveP.has(pr.externalId)) continue;
-      const date = toLocalDate(pr.solvedAt, user.timezone);
-      await db.$transaction(async (tx) => {
-        const act = await tx.activity.create({
-          data: activityCreateData(user, { type: "PROBLEM", title: `Solved: ${pr.name}`, date, time: toLocalTime(pr.solvedAt, user.timezone), source: "IMPORT" }),
-        });
-        await tx.problem.create({
-          data: {
-            userId: user.id,
-            activityId: act.id,
-            platform: "CODEFORCES",
-            name: pr.name,
-            url: pr.url,
-            externalId: pr.externalId,
-            problemIndex: pr.problemIndex ?? null,
-            rating: pr.rating ?? null,
-            topics: pr.topics,
-            status: "SOLVED",
-          },
-        });
-      });
-      np++;
-    }
-    await db.platformProfile.update({ where: { id: profile.id }, data: { lastSyncedAt: new Date() } });
-    refresh();
-    return ok({ problems: np, contests: nc }, `Imported ${np} problems and ${nc} contests`);
-  } catch (e) {
-    return fail(`Codeforces sync failed: ${(e as Error).message}`);
-  }
+  if (platform !== "LEETCODE" && platform !== "CODEFORCES") return fail("Unsupported platform");
+  const o = await syncPlatform(user, platform);
+  if (o.skipped) return fail(o.skipped);
+  if (!o.ok) return fail(o.error ?? "Sync failed");
+  refresh();
+  return ok(o, describeOutcome(o));
+}
+
+/** Kept for existing callers. */
+export async function syncCodeforces() {
+  return syncPlatformNow("CODEFORCES");
+}
+
+/** Background sync on app visits, throttled per profile (see AUTO_SYNC_INTERVAL_MS). */
+export async function autoSyncPlatforms(): Promise<{ imported: number; messages: string[] }> {
+  const user = await requireUser();
+  if (user.isDemo) return { imported: 0, messages: [] };
+  const out = await syncAllPlatforms(user, { onlyIfStale: true });
+  const imported = out.reduce((n, o) => n + o.problems + o.contests + o.linked, 0);
+  if (imported > 0) refresh();
+  return { imported, messages: out.filter((o) => o.ok && !o.skipped && o.problems + o.contests + o.linked > 0).map(describeOutcome) };
 }

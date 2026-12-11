@@ -60,7 +60,7 @@ export type ActivityData = {
   source?: "MANUAL" | "QUICK_ADD" | "IMPORT" | "SEED";
 };
 
-export function activityCreateData(user: CurrentUser, a: ActivityData): Prisma.ActivityUncheckedCreateInput {
+export function activityCreateData(user: Pick<CurrentUser, "id" | "timezone">, a: ActivityData): Prisma.ActivityUncheckedCreateInput {
   return {
     userId: user.id,
     type: a.type,

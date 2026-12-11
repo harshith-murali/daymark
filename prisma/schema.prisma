@@ -532,7 +532,14 @@ model PlatformProfile {
   baselineHard   Int       @default(0)
   baselineSolved Int       @default(0)
   globalRanking  Int?
+  /// LeetCode: the GitHub repo LeetHub pushes accepted submissions to ("owner/repo").
+  sourceRepo     String?   @db.VarChar(140)
+  /// Last successful automatic/manual sync.
   lastSyncedAt   DateTime?
+  /// Last sync attempt (successful or not); used to throttle automatic syncs.
+  lastSyncAttemptAt DateTime?
+  /// Error from the last failed sync, cleared on success.
+  lastSyncError  String?   @db.VarChar(300)
   user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, platform])
