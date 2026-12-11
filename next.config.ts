@@ -1,9 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  // Daymark is a fully dynamic, per-user app: every page reads the signed-in user's data.
+  cacheComponents: false,
+  devIndicators: false,
+  serverExternalPackages: ["@prisma/adapter-pg", "pg"],
   turbopack: {
     rules: {
       "*.css": {

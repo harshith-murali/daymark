@@ -1,0 +1,753 @@
+// Daymark — personal life OS
+// Every module record hangs off a single `Activity` row (the event spine).
+// The unified timeline, heatmap, streaks, scorecards and AI context are all
+// derived from Activity + its detail tables, so nothing is ever stored twice.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────────── Users & settings ─────────────────────────────
+
+model User {
+  id             String   @id @default(cuid())
+  email          String   @unique @db.VarChar(191)
+  name           String   @db.VarChar(100)
+  passwordHash   String   @db.VarChar(100)
+  timezone       String   @default("Asia/Kolkata") @db.VarChar(64)
+  sessionVersion Int      @default(1)
+  /// Development/test accounts created by the seed script. Never set for real sign-ups.
+  isDemo         Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  settings         UserSettings?
+  categories       Category[]
+  activities       Activity[]
+  goals            Goal[]
+  dailyJournals    DailyJournal[]
+  journalEntries   JournalEntry[]
+  habits           Habit[]
+  habitCompletions HabitCompletion[]
+  foodItems        FoodItem[]
+  nutritionLogs    NutritionLog[]
+  exercises        Exercise[]
+  workouts         Workout[]
+  problems         Problem[]
+  problemRevisions ProblemRevision[]
+  contests         Contest[]
+  platformProfiles PlatformProfile[]
+  semesters        Semester[]
+  subjects         Subject[]
+  attendance       AttendanceRecord[]
+  assignments      Assignment[]
+  projects         Project[]
+  achievements     Achievement[]
+  streakRecords    StreakRecord[]
+  weeklyReviews    WeeklyReview[]
+  aiConversations  AiConversation[]
+  aiInsights       AiInsight[]
+}
+
+model UserSettings {
+  userId           String  @id
+  theme            String  @default("dark") @db.VarChar(10)
+  weekStartsOn     Int     @default(1)
+  aiProvider       String  @default("ollama") @db.VarChar(20)
+  aiModel          String? @db.VarChar(100)
+  aiIncludeJournal Boolean @default(true)
+  customMeals      Json?
+  user             User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// ───────────────────────────── Activity spine ─────────────────────────────
+
+enum ActivityType {
+  JOURNAL
+  MEAL
+  WORKOUT
+  PROBLEM
+  REVISION
+  CONTEST
+  LECTURE
+  ASSIGNMENT
+  STUDY
+  PROJECT
+  HABIT
+  CUSTOM
+}
+
+enum ActivitySource {
+  MANUAL
+  QUICK_ADD
+  IMPORT
+  SEED
+}
+
+model Category {
+  id          String     @id @default(cuid())
+  userId      String
+  name        String     @db.VarChar(60)
+  slug        String     @db.VarChar(60)
+  icon        String     @default("circle") @db.VarChar(40)
+  color       String     @default("#8b8b98") @db.VarChar(20)
+  /// Custom field definitions: [{ key, label, type: text|number|select|boolean, unit?, options? }]
+  fields      Json?
+  productive  Boolean    @default(true)
+  archived    Boolean    @default(false)
+  createdAt   DateTime   @default(now())
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activities  Activity[]
+  goals       Goal[]
+
+  @@unique([userId, slug])
+}
+
+model Activity {
+  id          String         @id @default(cuid())
+  userId      String
+  type        ActivityType
+  categoryId  String?
+  projectId   String?
+  subjectId   String?
+  title       String         @db.VarChar(200)
+  description String?        @db.Text
+  occurredAt  DateTime
+  /// Calendar date (YYYY-MM-DD) in the user's timezone at the moment of the activity.
+  localDate   String         @db.VarChar(10)
+  durationMin Int?
+  value       Float?
+  unit        String?        @db.VarChar(20)
+  /// Values for custom category fields.
+  fields      Json?
+  source      ActivitySource @default(MANUAL)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category        Category?         @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  project         Project?          @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  subject         Subject?          @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  journalEntry    JournalEntry?
+  dailyJournal    DailyJournal?
+  nutrition       NutritionLog?
+  workout         Workout?
+  problem         Problem?
+  revision        ProblemRevision?
+  contest         Contest?
+  attendance      AttendanceRecord?
+  assignment      Assignment?
+  habitCompletion HabitCompletion?
+  journalLinks    JournalActivityLink[]
+
+  @@index([userId, localDate])
+  @@index([userId, type, localDate])
+  @@index([userId, occurredAt])
+  @@index([categoryId])
+  @@index([projectId])
+  @@index([subjectId])
+}
+
+// ───────────────────────────── Goals ─────────────────────────────
+
+enum GoalMetric {
+  CALORIES
+  PROTEIN
+  WORKOUT
+  ACTIVE_MINUTES
+  DSA_PROBLEMS
+  LEETCODE_PROBLEMS
+  CODEFORCES_PROBLEMS
+  STUDY_MINUTES
+  LECTURES
+  PROJECT_MINUTES
+  JOURNAL
+  HABITS
+  CATEGORY_MINUTES
+  CATEGORY_COUNT
+}
+
+enum GoalPeriod {
+  DAILY
+  WEEKLY
+}
+
+enum GoalMode {
+  AT_LEAST
+  AT_MOST
+  NEAR
+}
+
+model Goal {
+  id         String     @id @default(cuid())
+  userId     String
+  metric     GoalMetric
+  categoryId String?
+  label      String     @db.VarChar(80)
+  target     Float
+  period     GoalPeriod @default(DAILY)
+  mode       GoalMode   @default(AT_LEAST)
+  /// Days of week (0=Sun..6=Sat) this daily goal applies to. Empty = every day.
+  daysOfWeek Json
+  weight     Int        @default(1)
+  enabled    Boolean    @default(true)
+  sortOrder  Int        @default(0)
+  createdAt  DateTime   @default(now())
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category   Category?  @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([categoryId])
+}
+
+// ───────────────────────────── Journal ─────────────────────────────
+
+model DailyJournal {
+  id            String   @id @default(cuid())
+  userId        String
+  date          String   @db.VarChar(10)
+  highlight     String?  @db.Text
+  wentWell      String?  @db.Text
+  couldImprove  String?  @db.Text
+  biggestWin    String?  @db.Text
+  learned       String?  @db.Text
+  tomorrowFocus String?  @db.Text
+  mood          Int?
+  energy        Int?
+  /// Set once the structured reflection has content, so it appears in the timeline once.
+  activityId    String?  @unique
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activity      Activity? @relation(fields: [activityId], references: [id], onDelete: SetNull)
+  entries       JournalEntry[]
+
+  @@unique([userId, date])
+}
+
+model JournalEntry {
+  id         String   @id @default(cuid())
+  userId     String
+  journalId  String
+  activityId String   @unique
+  title      String?  @db.VarChar(200)
+  content    String   @db.Text
+  kind       String   @default("general") @db.VarChar(30)
+  tags       Json
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  journal    DailyJournal @relation(fields: [journalId], references: [id], onDelete: Cascade)
+  activity   Activity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  links      JournalActivityLink[]
+
+  @@index([userId, createdAt])
+  @@index([journalId])
+}
+
+model JournalActivityLink {
+  entryId    String
+  activityId String
+  entry      JournalEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  activity   Activity     @relation(fields: [activityId], references: [id], onDelete: Cascade)
+
+  @@id([entryId, activityId])
+  @@index([activityId])
+}
+
+// ───────────────────────────── Habits ─────────────────────────────
+
+enum HabitFrequency {
+  DAILY
+  WEEKLY
+}
+
+enum HabitTracking {
+  MANUAL
+  AUTO
+}
+
+model Habit {
+  id             String         @id @default(cuid())
+  userId         String
+  name           String         @db.VarChar(80)
+  description    String?        @db.VarChar(300)
+  icon           String         @default("check") @db.VarChar(40)
+  color          String         @default("#34d399") @db.VarChar(20)
+  frequency      HabitFrequency @default(DAILY)
+  /// For DAILY habits: scheduled days of week (0=Sun..6=Sat). Empty = every day.
+  daysOfWeek     Json
+  /// For WEEKLY habits: completions required per week.
+  weeklyTarget   Int?
+  target         Float          @default(1)
+  unit           String?        @db.VarChar(20)
+  tracking       HabitTracking  @default(MANUAL)
+  /// For AUTO habits: progress is derived from existing activity records, never duplicated.
+  autoMetric     GoalMetric?
+  autoCategoryId String?
+  archived       Boolean        @default(false)
+  sortOrder      Int            @default(0)
+  createdAt      DateTime       @default(now())
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  completions    HabitCompletion[]
+
+  @@index([userId])
+}
+
+model HabitCompletion {
+  id         String   @id @default(cuid())
+  habitId    String
+  userId     String
+  date       String   @db.VarChar(10)
+  value      Float    @default(1)
+  note       String?  @db.VarChar(300)
+  activityId String?  @unique
+  createdAt  DateTime @default(now())
+  habit      Habit    @relation(fields: [habitId], references: [id], onDelete: Cascade)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activity   Activity? @relation(fields: [activityId], references: [id], onDelete: Cascade)
+
+  @@unique([habitId, date])
+  @@index([userId, date])
+}
+
+// ───────────────────────────── Nutrition ─────────────────────────────
+
+enum MealType {
+  BREAKFAST
+  LUNCH
+  DINNER
+  SNACK
+  OTHER
+}
+
+model FoodItem {
+  id          String   @id @default(cuid())
+  userId      String
+  name        String   @db.VarChar(120)
+  brand       String?  @db.VarChar(80)
+  servingSize Float    @default(1)
+  servingUnit String   @default("serving") @db.VarChar(20)
+  calories    Float
+  protein     Float    @default(0)
+  carbs       Float    @default(0)
+  fat         Float    @default(0)
+  favorite    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  logs        NutritionLog[]
+
+  @@unique([userId, name])
+}
+
+model NutritionLog {
+  id         String    @id @default(cuid())
+  userId     String
+  activityId String    @unique
+  foodItemId String?
+  name       String    @db.VarChar(120)
+  quantity   Float     @default(1)
+  unit       String    @default("serving") @db.VarChar(20)
+  calories   Float
+  protein    Float     @default(0)
+  carbs      Float     @default(0)
+  fat        Float     @default(0)
+  mealType   MealType  @default(OTHER)
+  mealLabel  String?   @db.VarChar(40)
+  notes      String?   @db.VarChar(500)
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activity   Activity  @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  foodItem   FoodItem? @relation(fields: [foodItemId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([foodItemId])
+}
+
+// ───────────────────────────── Fitness ─────────────────────────────
+
+enum WorkoutKind {
+  STRENGTH
+  WALK
+  RUN
+  CYCLE
+  CARDIO
+  SPORT
+  YOGA
+  OTHER
+}
+
+model Exercise {
+  id          String   @id @default(cuid())
+  userId      String
+  name        String   @db.VarChar(80)
+  muscleGroup String?  @db.VarChar(40)
+  createdAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sets        WorkoutSet[]
+
+  @@unique([userId, name])
+}
+
+model Workout {
+  id             String      @id @default(cuid())
+  userId         String
+  activityId     String      @unique
+  kind           WorkoutKind @default(STRENGTH)
+  distanceKm     Float?
+  steps          Int?
+  caloriesBurned Float?
+  user           User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activity       Activity    @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  sets           WorkoutSet[]
+
+  @@index([userId])
+}
+
+model WorkoutSet {
+  id          String   @id @default(cuid())
+  workoutId   String
+  exerciseId  String
+  setIndex    Int
+  reps        Int?
+  weightKg    Float?
+  durationSec Int?
+  restSec     Int?
+  workout     Workout  @relation(fields: [workoutId], references: [id], onDelete: Cascade)
+  exercise    Exercise @relation(fields: [exerciseId], references: [id], onDelete: Restrict)
+
+  @@index([workoutId])
+  @@index([exerciseId])
+}
+
+// ───────────────────────────── DSA / CP ─────────────────────────────
+
+enum Platform {
+  LEETCODE
+  CODEFORCES
+  GFG
+  CODECHEF
+  ATCODER
+  HACKERRANK
+  CSES
+  OTHER
+}
+
+enum Difficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+enum ProblemStatus {
+  SOLVED
+  ATTEMPTED
+  REVISIT
+}
+
+enum RevisionStatus {
+  NONE
+  SCHEDULED
+  MASTERED
+}
+
+model Problem {
+  id               String         @id @default(cuid())
+  userId           String
+  activityId       String         @unique
+  platform         Platform       @default(LEETCODE)
+  name             String         @db.VarChar(200)
+  url              String?        @db.VarChar(500)
+  /// Platform-specific id (LeetCode slug or number, Codeforces "1850A"). Used for de-duplication.
+  externalId       String?        @db.VarChar(80)
+  problemIndex     String?        @db.VarChar(10)
+  topics           Json
+  difficulty       Difficulty?
+  rating           Int?
+  status           ProblemStatus  @default(SOLVED)
+  timeTakenMin     Int?
+  approach         String?        @db.Text
+  notes            String?        @db.Text
+  timeComplexity   String?        @db.VarChar(60)
+  spaceComplexity  String?        @db.VarChar(60)
+  revisionStatus   RevisionStatus @default(NONE)
+  nextRevisionDate String?        @db.VarChar(10)
+  revisionCount    Int            @default(0)
+  user             User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activity         Activity       @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  revisions        ProblemRevision[]
+
+  @@unique([userId, platform, externalId])
+  @@index([userId, platform])
+  @@index([userId, nextRevisionDate])
+}
+
+model ProblemRevision {
+  id         String   @id @default(cuid())
+  userId     String
+  problemId  String
+  activityId String   @unique
+  confidence Int?
+  notes      String?  @db.VarChar(500)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  problem    Problem  @relation(fields: [problemId], references: [id], onDelete: Cascade)
+  activity   Activity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+
+  @@index([problemId])
+}
+
+model Contest {
+  id                String   @id @default(cuid())
+  userId            String
+  activityId        String   @unique
+  platform          Platform
+  name              String   @db.VarChar(200)
+  externalId        String?  @db.VarChar(80)
+  rank              Int?
+  totalParticipants Int?
+  solved            Int?
+  totalProblems     Int?
+  oldRating         Int?
+  newRating         Int?
+  performance       Int?
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activity          Activity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, platform, externalId])
+  @@index([userId, platform])
+}
+
+/// Manually entered profile info and pre-Daymark baselines (e.g. problems solved before you started logging).
+model PlatformProfile {
+  id             String    @id @default(cuid())
+  userId         String
+  platform       Platform
+  handle         String?   @db.VarChar(80)
+  baselineEasy   Int       @default(0)
+  baselineMedium Int       @default(0)
+  baselineHard   Int       @default(0)
+  baselineSolved Int       @default(0)
+  globalRanking  Int?
+  lastSyncedAt   DateTime?
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, platform])
+}
+
+// ───────────────────────────── College ─────────────────────────────
+
+enum ClassKind {
+  LECTURE
+  LAB
+  TUTORIAL
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  CANCELLED
+}
+
+enum AssessmentKind {
+  ASSIGNMENT
+  LAB
+  QUIZ
+  INTERNAL
+  MIDTERM
+  FINAL
+  PROJECT
+}
+
+enum TaskStatus {
+  PENDING
+  IN_PROGRESS
+  SUBMITTED
+  GRADED
+}
+
+model Semester {
+  id               String    @id @default(cuid())
+  userId           String
+  name             String    @db.VarChar(60)
+  startDate        String?   @db.VarChar(10)
+  endDate          String?   @db.VarChar(10)
+  isCurrent        Boolean   @default(false)
+  attendanceTarget Int       @default(75)
+  createdAt        DateTime  @default(now())
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subjects         Subject[]
+
+  @@index([userId])
+}
+
+model Subject {
+  id          String   @id @default(cuid())
+  userId      String
+  semesterId  String
+  name        String   @db.VarChar(100)
+  code        String?  @db.VarChar(30)
+  credits     Float    @default(0)
+  instructor  String?  @db.VarChar(80)
+  color       String   @default("#22d3ee") @db.VarChar(20)
+  notes       String?  @db.Text
+  createdAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  semester    Semester @relation(fields: [semesterId], references: [id], onDelete: Cascade)
+  attendance  AttendanceRecord[]
+  assignments Assignment[]
+  activities  Activity[]
+
+  @@index([userId])
+  @@index([semesterId])
+}
+
+model AttendanceRecord {
+  id         String           @id @default(cuid())
+  userId     String
+  subjectId  String
+  date       String           @db.VarChar(10)
+  kind       ClassKind        @default(LECTURE)
+  status     AttendanceStatus @default(PRESENT)
+  activityId String?          @unique
+  notes      String?          @db.VarChar(300)
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject    Subject          @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  activity   Activity?        @relation(fields: [activityId], references: [id], onDelete: Cascade)
+
+  @@index([userId, date])
+  @@index([subjectId])
+}
+
+model Assignment {
+  id          String         @id @default(cuid())
+  userId      String
+  subjectId   String
+  title       String         @db.VarChar(200)
+  kind        AssessmentKind @default(ASSIGNMENT)
+  dueDate     String?        @db.VarChar(10)
+  status      TaskStatus     @default(PENDING)
+  marks       Float?
+  maxMarks    Float?
+  weightage   Float?
+  notes       String?        @db.Text
+  /// Created when the task is submitted, so completion shows on the timeline exactly once.
+  activityId  String?        @unique
+  createdAt   DateTime       @default(now())
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject     Subject        @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  activity    Activity?      @relation(fields: [activityId], references: [id], onDelete: SetNull)
+
+  @@index([userId, dueDate])
+  @@index([subjectId])
+}
+
+// ───────────────────────────── Projects ─────────────────────────────
+
+enum ProjectStatus {
+  ACTIVE
+  PAUSED
+  COMPLETED
+  ARCHIVED
+}
+
+model Project {
+  id          String        @id @default(cuid())
+  userId      String
+  name        String        @db.VarChar(100)
+  description String?       @db.Text
+  status      ProjectStatus @default(ACTIVE)
+  color       String        @default("#f472b6") @db.VarChar(20)
+  repoUrl     String?       @db.VarChar(300)
+  techStack   Json?
+  createdAt   DateTime      @default(now())
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activities  Activity[]
+
+  @@index([userId])
+}
+
+// ───────────────────────────── Insights ─────────────────────────────
+
+model Achievement {
+  id         String   @id @default(cuid())
+  userId     String
+  key        String   @db.VarChar(60)
+  unlockedAt DateTime
+  /// Local date on which the milestone was reached, derived from records.
+  unlockedOn String   @db.VarChar(10)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, key])
+}
+
+model StreakRecord {
+  id              String   @id @default(cuid())
+  userId          String
+  key             String   @db.VarChar(80)
+  current         Int      @default(0)
+  longest         Int      @default(0)
+  totalActiveDays Int      @default(0)
+  lastActiveDate  String?  @db.VarChar(10)
+  updatedAt       DateTime @updatedAt
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, key])
+}
+
+model WeeklyReview {
+  id          String    @id @default(cuid())
+  userId      String
+  weekStart   String    @db.VarChar(10)
+  weekEnd     String    @db.VarChar(10)
+  stats       Json
+  narrative   String?   @db.Text
+  aiModel     String?   @db.VarChar(100)
+  generatedAt DateTime  @default(now())
+  narrativeAt DateTime?
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, weekStart])
+}
+
+model AiConversation {
+  id        String      @id @default(cuid())
+  userId    String
+  title     String      @db.VarChar(200)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages  AiMessage[]
+
+  @@index([userId, updatedAt])
+}
+
+model AiMessage {
+  id             String         @id @default(cuid())
+  conversationId String
+  role           String         @db.VarChar(20)
+  content        String         @db.Text
+  /// Which validated query functions supplied context for this answer.
+  sources        Json?
+  model          String?        @db.VarChar(100)
+  createdAt      DateTime       @default(now())
+  conversation   AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
+
+model AiInsight {
+  id        String   @id @default(cuid())
+  userId    String
+  kind      String   @db.VarChar(20)
+  key       String   @db.VarChar(20)
+  content   String   @db.Text
+  model     String   @db.VarChar(100)
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, kind, key])
+}
